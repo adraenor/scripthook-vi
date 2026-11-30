@@ -76,11 +76,28 @@
   remote-calls the game's own already-executable `open`/`write`/`close`, which
   exercises the same attach/run/restore pipeline. No `stub.S`.
 
+## Direction (2026-11-29): the in-game model
+
+The PS5 platform now targets running the menu **inside the game**: one self-contained ELF, kernel-direct
+memory, three hooks (pad GOT, once-per-frame native call-site, HUD callback), and **drawing through the
+game's own Scaleform HUD movie**.
+
+The one build-specific input is the address table `platforms/ps5/runtime/game_profile.h`
+(`shvi_ps5_game_profile`), passed to the runtime through a shared control page.
+
+**Profile partly resolved (2026-11-29)** against `analysis/gta6_ps5` (the IDA 9.5 db + ELF): GFx
+CreateObject/SetMember/GetMember/Invoke, DISABLE_CONTROL_ACTION, PLAYER_PED_ID (tick anchor), the pad GOT
+slot, and the HUD notification methods. SetMember and Invoke are confirmed by an offline RIP-xref sweep of the
+member-name strings; entries tagged [derived] in the header still need confirming at runtime. Still TODO
+(data globals): `flip_hook_slot` (the draw-hook site), `hud_movie_root` and `txd_store`; these want an
+IDA 9.5 session (local IDA is 9.0 and refuses the db). The CPU rasterizer (`runtime/draw.cpp`) stays as the
+fallback until the Scaleform backend lands.
+
 ## Next (later plans)
 
-- Code mapping into the target to run our own bytes. The W^X primitive is now proven on hardware
-  (see above); next is mapping a whole relocatable mod image, not just a 6-byte stub.
-- Detours + script-manager tick hook, pad input hook, flip hook. The menu renderer it calls
-  (`shvi_ps5_runtime_draw`, `runtime/draw.cpp`) is done and host-tested; see `platforms/ps5/README.md`, "Drawing".
-- Port the 18 signature targets and the native table against
-  `work/game_prospero_master.elf`, then the trainer/mod-menu UI.
+- **Step 1 — single ELF**: embed the mod image into the loader so one file does everything; map the
+  embedded bytes instead of `/data/shvi/mods/*.elf`. Build-only, testable now.
+- **Step 2 — profile seam**: loader allocates + fills the control page; runtime reads it.
+- **Steps 3–5 — hooks + Scaleform draw** (need a PS5 dump for the profile): tick-callsite detour →
+  `runtime_frame`; pad GOT hook → `runtime_pad` + `DisableControls`; `runtime/draw_scaleform.cpp` + HUD tick.
+- Port the signature targets and the native table against `work/game_prospero_master.elf`.
